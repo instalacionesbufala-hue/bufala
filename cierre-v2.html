@@ -1,5 +1,9 @@
 <!DOCTYPE html>
-<!-- BÚFALA — Wizard de cierre v2 · build v3.33.0 (21/11/2026)
+<!-- BÚFALA — Wizard de cierre v2 · build v3.33.1 (26/11/2026)
+     v3.33.1 — UNA VISITA FALLIDA NO SE CORRIGE (César 26/11, E2633890). Si el cierre
+     anterior es una visita fallida, el técnico solo ve «Es una nueva visita» y «Salir»; «Corregir
+     el cierre» queda solo para el superusuario: al activar el modo admin, el aviso vuelve a
+     salir con «Corregir» (también sobre una fallida) y «Seguir con un cierre nuevo».
      v3.33.0 — TIPO DE CABLE (igual que cierre-esbrain v1.16.0; spec-tipo-de-cable v0.4):
      «¿Qué cable has usado?» Unipolares (H07Z1-K) o Manguera (RZ1-K), sin nada marcado por
      defecto; propuesta según la ficha del evento (parámetro «lin» del backend) y
@@ -20,10 +24,6 @@
      «No he instalado cargador» con motivo obligatorio (sinCargador,
      sinCargadorMotivo) y confirmación si el cargador sale de un stock que no es
      el del partner de la obra (cargadorDuenoDistinto).
-     v3.29.0 — CARGADOR DEL PEDIDO (igual que cierre-esbrain v1.13.0): solo se
-     propone un modelo que encaje con el calendario; sin él, el técnico elige; si
-     elige uno distinto, lo confirma; campos cargadorPrevisto, cargadorPrevistoSku,
-     cargadorCatalogo y cargadorCambiado.
      … versiones anteriores: HISTORIAL.md (repo privado panel-src). ⚠️ Aquí, máximo 5 entradas. -->
 <html lang="es">
 <head>
@@ -1334,6 +1334,8 @@ function activateSuperMode(){
   // En modo super: ocultamos botón fallida (no aplica) y reducimos pantallas
   // Las pantallas 2 (vídeo), 3 (fotos), 9 (PDF) se saltan
   console.log('⭐ Modo super activado');
+  // v3.33.1: con un cierre anterior, el aviso vuelve a salir con las opciones del superusuario.
+  if (state.cierrePrevio && !state.enviando) mostrarAvisoCierre((state.cita && state.cita.numInst) || '', state.cierrePrevio);
 }
 
 // Tecla Enter en el modal
@@ -1487,14 +1489,14 @@ function comprobarCierreDuplicado(numInst){
   // corregir el cierre (lo sustituye; solo si su presupuesto de Holded no está
   // aceptado ni facturado, lo dice el backend) y, si el anterior fue una visita
   // fallida, nueva visita. Sin red no se avisa: nunca bloquea un cierre.
-  if (!numInst || state.isSuper) return;
+  if (!numInst) return;   // v3.33.1: también con el modo admin (puede corregir)
   // v1.11.1 / v3.26.1: la consulta tarda ~10 s; mientras, una pantalla de espera tapa el
   // wizard para que no se toque nada. Máximo 30 s: sin respuesta, se quita (nunca bloquea).
   // v1.11.3 / v3.27.2 (César 16/11): sin pantalla de espera. La consulta va en segundo plano;
   // si responde que ya está cerrada, sale el aviso; si no responde, el técnico sigue sin más.
   fetch(WEB_APP_URL + '?action=existeCierre&numInst=' + encodeURIComponent(numInst))
     .then(r => r.json())
-    .then(d => { if (d && d.existe && !state.isSuper && !state.enviando) { state.cierrePrevio = d; mostrarAvisoCierre(numInst, d); } })
+    .then(d => { if (d && d.existe && !state.enviando) { state.cierrePrevio = d; mostrarAvisoCierre(numInst, d); } })
     .catch(() => {});
 }
 function mostrarAvisoCierre(numInst, d){
@@ -1515,7 +1517,10 @@ function mostrarAvisoCierre(numInst, d){
         (fueFallida ? 'background:#f9e7e1; color:#a8432a">❌ Visita fallida' : 'background:#e9f2ec; color:#2f6b45">✅ Completada') + '</div>' +
     '</div>';
   if (fueFallida) html += btn('acNueva', 'Es una nueva visita', 'background:#2d2b29; color:#f6f2ec; border:0');
-  if (d.corregible === false) {
+  else if (state.isSuper) html += btn('acNueva', 'Seguir con un cierre nuevo', 'background:#2d2b29; color:#f6f2ec; border:0');   // v3.33.1
+  if (fueFallida && !state.isSuper) {
+    // v3.33.1 (César 26/11): una visita fallida nunca se corrige; solo el superusuario puede.
+  } else if (d.corregible === false) {
     html += '<div style="margin-top:14px; background:#fff; border:1px dashed #a8432a; border-radius:14px; padding:14px; color:#a8432a; line-height:1.5">' +
             '🔒 ' + esc(d.motivo || 'Este cierre ya no se puede corregir desde aquí. Avisa a oficina.') + '</div>';
   } else {
@@ -1525,9 +1530,15 @@ function mostrarAvisoCierre(numInst, d){
   html += btn('acSalir', 'Salir, ha sido un error', 'background:transparent; color:#2d2b29; border:2px solid #2d2b29') + '</div>';
   capa.innerHTML = html; document.body.appendChild(capa);
   const quitar = () => capa.remove();
-  const n = document.getElementById('acNueva'); if (n) n.onclick = () => { state.nuevaVisita = true; quitar(); };
+  const n = document.getElementById('acNueva'); if (n) n.onclick = () => {
+    state.nuevaVisita = true; state.correccion = null;
+    const bc = document.getElementById('avisoCorreccion'); if (bc) bc.remove();   // v3.33.1
+    quitar();
+  };
   const c = document.getElementById('acCorregir'); if (c) c.onclick = () => {
     state.correccion = { fecha: d.fecha || '', fallida: fueFallida };
+    state.nuevaVisita = false;   // v3.33.1
+    const bc = document.getElementById('avisoCorreccion'); if (bc) bc.remove();
     quitar();
     const b = document.createElement('div'); b.id = 'avisoCorreccion';
     b.style.cssText = 'position:sticky; top:0; z-index:50; background:#c9a46e; color:#2d2b29; font-weight:700; font-size:14px; padding:8px 14px; text-align:center';
