@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Búfala · Sync ESBRAIN automático
 // @namespace    https://instalacionesbufala-hue.github.io/bufala
-// @version      2.9.0
+// @version      2.10.0
 // @description  Sincroniza las instalaciones de ESBRAIN con el sistema Búfala. Se ejecuta solo, recarga la página cada 15 minutos y no necesita que nadie pulse nada.
 // @author       Búfala Tech S.L.
 // @match        https://esbrain.esmove.es/*
@@ -33,7 +33,7 @@
   'use strict';
 
   var W = 'https://script.google.com/macros/s/AKfycbxMMeyP9g75p1lxytithxeFfQVbe0cXV3aFHlJObfI05ewIN1mtTxPYBNPYp--BPKc9tw/exec';
-  var VER = '2.9.0';   // v2.9.0: también los CAMBIO_PRESUPUESTO del historial (repuntes de ESMOVE) · v2.8.0: potencia_contratada (kW)
+  var VER = '2.10.0';   // v2.10.0: sin dirección en la ficha, manda también el chat de OFICINA · v2.9.0: también los CAMBIO_PRESUPUESTO del historial (repuntes de ESMOVE) · v2.8.0: potencia_contratada (kW)
   // v2.7.0 · CLAVE DE SINCRONIZACIÓN. El backend solo acepta envíos con la clave
   // que César fija en el editor (guardarClaveEsbrain). Se escribe UNA vez aquí y
   // queda guardada en Tampermonkey, fuera de este fichero (que es público).
@@ -203,6 +203,16 @@
       };
     });
   }
+  // v2.10.0: dirección utilizable = algo más que el código postal
+  function dirValida(x) {
+    var t = String(x || '').trim();
+    return t.length >= 8 && !/^\d{5}$/.test(t) && /[A-Za-zÁÉÍÓÚÑáéíóúñ]{3}/.test(t);
+  }
+  function chatOficina(d) {
+    if (!Array.isArray(d.__coms)) return undefined;   // no se ha leído el chat: el backend no lo usa
+    return d.__coms.filter(function (c) { return String((c && c.origen) || '').toUpperCase() === 'OFICINA'; })
+      .map(function (c) { return { contenido: String(c.contenido || '').slice(0, 300), fecha: c.created_at || '' }; });
+  }
   function mapea(d) {
     return {
       uuid: d.id || d.uuid,
@@ -240,7 +250,8 @@
       }).map(function (h) {
         return { id: h.id, tipo: h.tipo_evento, descripcion: String(h.descripcion || '').slice(0, 400), fecha: h.created_at || '' };
       }),
-      notas: notas(d)
+      notas: notas(d),
+      comentarios_oficina: chatOficina(d)   // v2.10.0: solo si la ficha viene sin dirección
     };
   }
   function leeFichas(ids) {
@@ -249,6 +260,15 @@
       if (i >= ids.length) return Promise.resolve();
       var id = ids[i++];
       return jget('/api/partner/instalaciones/' + id).then(function (d) {
+        // v2.10.0 (03/12/2026): ESMOVE a veces deja la dirección vacía (solo el código postal) y la escribe
+        // en el chat «Habla con ESMOVE» (/comentarios). Solo en ese caso se lee el chat; el resto, igual que antes.
+        if (d && (d.id || d.uuid) && !dirValida(d.direccion) && !/^COMPLETADA$/i.test(String(d.estado || '')))
+          return jget('/api/partner/instalaciones/' + id + '/comentarios').then(function (c) {
+            d.__coms = Array.isArray(c) ? c : ((c && (c.comentarios || c.data)) || []);
+            return d;
+          });
+        return d;
+      }).then(function (d) {
         if (d && (d.id || d.uuid)) inst.push(mapea(d)); else fallos++;
         hechas++;
         if (hechas % 10 === 0) pinta('<div>Leyendo fichas… ' + hechas + ' de ' + ids.length + '</div>');
