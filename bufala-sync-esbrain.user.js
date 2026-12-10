@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Búfala · Sync ESBRAIN automático
 // @namespace    https://instalacionesbufala-hue.github.io/bufala
-// @version      2.10.1
+// @version      2.11.0
 // @description  Sincroniza las instalaciones de ESBRAIN con el sistema Búfala. Se ejecuta solo, recarga la página cada 15 minutos y no necesita que nadie pulse nada.
 // @author       Búfala Tech S.L.
 // @match        https://esbrain.esmove.es/*
@@ -33,7 +33,7 @@
   'use strict';
 
   var W = 'https://script.google.com/macros/s/AKfycbxMMeyP9g75p1lxytithxeFfQVbe0cXV3aFHlJObfI05ewIN1mtTxPYBNPYp--BPKc9tw/exec';
-  var VER = '2.10.1';   // v2.10.1: el chat va entero (OFICINA y PARTNER) · v2.10.0: sin dirección en la ficha, manda también el chat · v2.9.0: también los CAMBIO_PRESUPUESTO del historial (repuntes de ESMOVE) · v2.8.0: potencia_contratada (kW)
+  var VER = '2.11.0';   // v2.11.0: disponibilidad de los equipos (turnos de ESBRAIN) y sku/metros de campo, para el reparto diario · v2.10.1: el chat va entero (OFICINA y PARTNER) · v2.10.0: sin dirección en la ficha, manda también el chat · v2.9.0: también los CAMBIO_PRESUPUESTO del historial (repuntes de ESMOVE) · v2.8.0: potencia_contratada (kW)
   // v2.7.0 · CLAVE DE SINCRONIZACIÓN. El backend solo acepta envíos con la clave
   // que César fija en el editor (guardarClaveEsbrain). Se escribe UNA vez aquí y
   // queda guardada en Tampermonkey, fuera de este fichero (que es público).
@@ -235,6 +235,8 @@
       // v2.8.0: potencia contratada (kW). Vacío si ESBRAIN no la trae: el backend lo marca «no informada».
       potencia_contratada: (d.potencia_contratada == null ? '' : d.potencia_contratada),
       instalacion_desc: d.instalacion_desc || '',
+      sku_original: d.sku_original || '',                                            // v2.11.0: «<20M-COM-P-1» (planta)
+      metros_campo: (d.metros_campo == null ? '' : d.metros_campo),                 // v2.11.0
       requiere_preinstalacion_suministro: d.requiere_preinstalacion_suministro === true,
       // v2.6.0: el backend los esperaba desde su v3.16.13 y nunca le llegaban
       tiene_material_especial: d.tiene_material_especial === true,
@@ -281,6 +283,30 @@
     for (var h = 0; h < Math.min(PARALELO, ids.length); h++) hilos.push(una());
     return Promise.all(hilos).then(function () { return { inst: inst, fallos: fallos }; });
   }
+
+  // ─────────────── v2.11.0 · disponibilidad (reparto diario) ───────────────
+  // Turnos de mañana y tarde de cada equipo, de hoy a +14 días, y las obras que ya tienen equipo (turno «con
+  // candado»). Solo se reenvía lo necesario: nunca el access_token de los equipos. Si falla, el sync sigue sin ella.
+  function dosDig(n) { return (n < 10 ? '0' : '') + n; }
+  function fechaLocal(d) { return d.getFullYear() + '-' + dosDig(d.getMonth() + 1) + '-' + dosDig(d.getDate()); }
+  function leeDisponibilidad() {
+    var hoy = new Date(), hasta = new Date(hoy.getTime() + 14 * 86400000);
+    return jget('/api/partner/disponibilidad?from=' + fechaLocal(hoy) + '&to=' + fechaLocal(hasta)).then(function (j) {
+      if (!j || !Array.isArray(j.disponibilidad_equipo)) return null;
+      return {
+        desde: fechaLocal(hoy), hasta: fechaLocal(hasta),
+        equipos: (j.equipos || []).map(function (e) { return { id: e.id, nombre: e.nombre, tipo: e.tipo }; }),
+        disponibilidad_equipo: j.disponibilidad_equipo.map(function (x) {
+          return { equipo_id: x.equipo_id, fecha: x.fecha, turno_manana: x.turno_manana === true, turno_tarde: x.turno_tarde === true };
+        }),
+        instalaciones: (j.instalaciones || []).map(function (x) {
+          return { equipo_id: x.equipo_id || null, fecha_instalacion: x.fecha_instalacion, turno: x.turno, estado: x.estado };
+        }),
+        festivos: j.festivos || []
+      };
+    }).catch(function () { return null; });
+  }
+  var dispUlt = null;
 
   // ─────────────────────── envío ───────────────────────
   // GM_xmlhttpRequest evita cualquier problema de origen cruzado con Google.
@@ -342,7 +368,8 @@
       var cuerpo = 'payload=' + encodeURIComponent(JSON.stringify({
         accion: 'esbrainSync', bmVersion: 'US' + VER, instalaciones: inst,
         claveSync: claveSync(false),      // v2.7.0
-        idsVisibles: visiblesUlt          // v2.3.0: todo lo que se ve en la página
+        idsVisibles: visiblesUlt,         // v2.3.0: todo lo que se ve en la página
+        disponibilidad: dispUlt           // v2.11.0: turnos de los equipos (o null)
       }));
       function reintenta(motivo) {
         if (intento < ESPERAS_REINTENTO.length) {
@@ -449,6 +476,8 @@
             '. Leyendo fichas…</div>');
 
       return leeFichas(aLeer.map(function (f) { return f.id; })).then(function (r) {
+        return leeDisponibilidad().then(function (dsp) { dispUlt = dsp; return r; });   // v2.11.0
+      }).then(function (r) {
         return envia(r.inst, r.fallos, completa, omitidas);
       }).then(function () {
         if (completa) localStorage.setItem(CLAVE_FULL, String(Date.now()));
