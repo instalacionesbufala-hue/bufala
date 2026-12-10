@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Búfala · Sync ESBRAIN automático
 // @namespace    https://instalacionesbufala-hue.github.io/bufala
-// @version      2.11.0
+// @version      2.12.0
 // @description  Sincroniza las instalaciones de ESBRAIN con el sistema Búfala. Se ejecuta solo, recarga la página cada 15 minutos y no necesita que nadie pulse nada.
 // @author       Búfala Tech S.L.
 // @match        https://esbrain.esmove.es/*
@@ -33,7 +33,7 @@
   'use strict';
 
   var W = 'https://script.google.com/macros/s/AKfycbxMMeyP9g75p1lxytithxeFfQVbe0cXV3aFHlJObfI05ewIN1mtTxPYBNPYp--BPKc9tw/exec';
-  var VER = '2.11.0';   // v2.11.0: disponibilidad de los equipos (turnos de ESBRAIN) y sku/metros de campo, para el reparto diario · v2.10.1: el chat va entero (OFICINA y PARTNER) · v2.10.0: sin dirección en la ficha, manda también el chat · v2.9.0: también los CAMBIO_PRESUPUESTO del historial (repuntes de ESMOVE) · v2.8.0: potencia_contratada (kW)
+  var VER = '2.12.0';   // v2.12.0: cola del reparto (asigna en ESBRAIN el equipo de las obras aceptadas en el panel) · v2.11.0: disponibilidad de los equipos (turnos de ESBRAIN) y sku/metros de campo, para el reparto diario · v2.10.1: el chat va entero (OFICINA y PARTNER) · v2.10.0: sin dirección en la ficha, manda también el chat · v2.9.0: también los CAMBIO_PRESUPUESTO del historial (repuntes de ESMOVE) · v2.8.0: potencia_contratada (kW)
   // v2.7.0 · CLAVE DE SINCRONIZACIÓN. El backend solo acepta envíos con la clave
   // que César fija en el editor (guardarClaveEsbrain). Se escribe UNA vez aquí y
   // queda guardada en Tampermonkey, fuera de este fichero (que es público).
@@ -308,6 +308,52 @@
   }
   var dispUlt = null;
 
+  // ─────────────── v2.12.0 · cola del reparto: asignar el equipo en ESBRAIN ───────────────
+  // El backend devuelve en la respuesta del sync (r.reparto.cola) las obras que César ha aceptado en el panel. Para cada
+  // una se hace lo mismo que el botón «Asignar equipo» de la ficha (POST /api/partner/instalaciones/{id}/asignar-equipo
+  // con {equipo_id}) y se devuelve el resultado al backend (accion rpColaResultado). Nunca toca otra cosa de la ficha.
+  var RE_TILDES = new RegExp('[' + String.fromCharCode(0x300) + '-' + String.fromCharCode(0x36f) + ']', 'g');
+  function normEq(n) { return String(n || '').normalize('NFD').replace(RE_TILDES, '').toUpperCase().replace(/\s+/g, ' ').trim(); }
+  function enviaResultado(it, ok, respuesta) {
+    return new Promise(function (res) {
+      GM_xmlhttpRequest({
+        method: 'POST', url: W, headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        data: 'payload=' + encodeURIComponent(JSON.stringify({ accion: 'rpColaResultado', claveSync: claveSync(false), id: it.id, ok: ok, respuesta: String(respuesta || '').slice(0, 300) })),
+        timeout: 60000,
+        onload: function () { res(); }, onerror: function () { res(); }, ontimeout: function () { res(); }
+      });
+    });
+  }
+  function asignaUna(it, equipos) {
+    var obj = equipos[normEq(it.equipo)];
+    if (!obj) return enviaResultado(it, false, 'El equipo «' + it.equipo + '» no está en ESBRAIN').then(function () { return false; });
+    return jget('/api/partner/instalaciones/' + it.uuid).then(function (d) {
+      if (!d || !d.id) return enviaResultado(it, false, 'Ficha no encontrada en ESBRAIN').then(function () { return false; });
+      if (/CANCEL|COMPLETAD/i.test(String(d.estado || ''))) return enviaResultado(it, false, 'La obra está ' + d.estado + ' en ESBRAIN').then(function () { return false; });
+      if (d.equipo_id === obj) return enviaResultado(it, true, 'Ya tenía ese equipo').then(function () { return true; });
+      return fetch('/api/partner/instalaciones/' + it.uuid + '/asignar-equipo', {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ equipo_id: obj })
+      }).then(function (r) {
+        return r.text().then(function (t) {
+          var j = null; try { j = JSON.parse(t); } catch (e) {}
+          var ok = r.ok && !(j && j.error);
+          var txt = ok ? 'Asignado (HTTP ' + r.status + ')' : ((j && (j.error || j.message)) || ('HTTP ' + r.status + ' ' + t.slice(0, 120)));
+          return enviaResultado(it, ok, txt).then(function () { return ok; });
+        });
+      }).catch(function (e) { return enviaResultado(it, false, 'Error de red: ' + e).then(function () { return false; }); });
+    });
+  }
+  function procesaCola(cola) {
+    if (!cola || !cola.length) return Promise.resolve(null);
+    return jget('/api/partner/equipos').then(function (lst) {
+      var equipos = {}; (lst || []).forEach(function (e) { if (e && e.id) equipos[normEq(e.nombre)] = e.id; });
+      var hechas = 0, fallos = 0;
+      return cola.reduce(function (p, it) {
+        return p.then(function () { return asignaUna(it, equipos).then(function (ok) { if (ok) hechas++; else fallos++; }); });
+      }, Promise.resolve()).then(function () { return { hechas: hechas, fallos: fallos }; });
+    });
+  }
+
   // ─────────────────────── envío ───────────────────────
   // GM_xmlhttpRequest evita cualquier problema de origen cruzado con Google.
   // v2.2.0 — El ping previo NO es opcional: Apps Script redirige internamente
@@ -403,6 +449,10 @@
           }
           if (r && r.accion === 'esbrainSync') {
             localStorage.setItem(CLAVE_ULT, String(Date.now()));
+            var colaR = (r.reparto && r.reparto.cola) || [];                // v2.12.0
+            if (colaR.length) procesaCola(colaR).then(function (c) {
+              if (c) caja.insertAdjacentHTML('beforeend', '<div style="margin-top:6px">🗓️ Reparto en ESBRAIN: ' + c.hechas + ' asignada(s)' + (c.fallos ? ' · <span style="color:#fca5a5">' + c.fallos + ' con error</span>' : '') + '</div>');
+            });
             var om = r.omitidasCompletadas ? ' · ' + r.omitidasCompletadas + ' completadas omitidas' : '';
             pinta(avisoAusentes(r) +
               '<div>✅ ' + inst.length + ' fichas enviadas</div>' +
