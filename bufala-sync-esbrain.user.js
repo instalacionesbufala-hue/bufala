@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Búfala · Sync ESBRAIN automático
 // @namespace    https://instalacionesbufala-hue.github.io/bufala
-// @version      2.12.0
+// @version      2.13.0
 // @description  Sincroniza las instalaciones de ESBRAIN con el sistema Búfala. Se ejecuta solo, recarga la página cada 15 minutos y no necesita que nadie pulse nada.
 // @author       Búfala Tech S.L.
 // @match        https://esbrain.esmove.es/*
@@ -314,11 +314,11 @@
   // con {equipo_id}) y se devuelve el resultado al backend (accion rpColaResultado). Nunca toca otra cosa de la ficha.
   var RE_TILDES = new RegExp('[' + String.fromCharCode(0x300) + '-' + String.fromCharCode(0x36f) + ']', 'g');
   function normEq(n) { return String(n || '').normalize('NFD').replace(RE_TILDES, '').toUpperCase().replace(/\s+/g, ' ').trim(); }
-  function enviaResultado(it, ok, respuesta) {
+  function enviaResultado(it, ok, respuesta, definitivo) {
     return new Promise(function (res) {
       GM_xmlhttpRequest({
         method: 'POST', url: W, headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        data: 'payload=' + encodeURIComponent(JSON.stringify({ accion: 'rpColaResultado', claveSync: claveSync(false), id: it.id, ok: ok, respuesta: String(respuesta || '').slice(0, 300) })),
+        data: 'payload=' + encodeURIComponent(JSON.stringify({ accion: 'rpColaResultado', claveSync: claveSync(false), id: it.id, ok: ok, definitivo: definitivo === true, respuesta: String(respuesta || '').slice(0, 300) })),
         timeout: 60000,
         onload: function () { res(); }, onerror: function () { res(); }, ontimeout: function () { res(); }
       });
@@ -331,17 +331,38 @@
       if (!d || !d.id) return enviaResultado(it, false, 'Ficha no encontrada en ESBRAIN').then(function () { return false; });
       if (/CANCEL|COMPLETAD/i.test(String(d.estado || ''))) return enviaResultado(it, false, 'La obra está ' + d.estado + ' en ESBRAIN').then(function () { return false; });
       if (d.equipo_id === obj) return enviaResultado(it, true, 'Ya tenía ese equipo').then(function () { return true; });
-      return fetch('/api/partner/instalaciones/' + it.uuid + '/asignar-equipo', {
-        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ equipo_id: obj })
-      }).then(function (r) {
-        return r.text().then(function (t) {
-          var j = null; try { j = JSON.parse(t); } catch (e) {}
-          var ok = r.ok && !(j && j.error);
-          var txt = ok ? 'Asignado (HTTP ' + r.status + ')' : ((j && (j.error || j.message)) || ('HTTP ' + r.status + ' ' + t.slice(0, 120)));
-          return enviaResultado(it, ok, txt).then(function () { return ok; });
-        });
-      }).catch(function (e) { return enviaResultado(it, false, 'Error de red: ' + e).then(function () { return false; }); });
+      // v2.13.0 (11/12/2026, César): en ESBRAIN una obra asignada no se desasigna; si el equipo de destino ya tiene
+      // obra en ese turno, cambiar el equipo las intercambia. Entonces no se toca ESBRAIN: ERROR definitivo y correo.
+      return turnoOcupado(d, obj).then(function (ocupado) {
+        if (ocupado) return enviaResultado(it, false, ocupado, true).then(function () { return false; });
+        return asignaPost(it, obj);
+      });
     });
+  }
+  // Devuelve el texto del aviso si el equipo obj ya tiene otra obra viva en la fecha y el turno de la ficha d; '' si no.
+  function turnoOcupado(d, obj) {
+    var f = String(d.fecha_instalacion || '').slice(0, 10), t = String(d.turno || '').toUpperCase();
+    if (!f || !t) return Promise.resolve('');
+    return jget('/api/partner/disponibilidad?from=' + f + '&to=' + f).then(function (j) {
+      var otras = ((j && j.instalaciones) || []).filter(function (x) {
+        return x && x.equipo_id === obj && String(x.fecha_instalacion || '').slice(0, 10) === f &&
+          String(x.turno || '').toUpperCase() === t && !/CANCEL|COMPLETAD/i.test(String(x.estado || ''));
+      });
+      return otras.length ? 'Turno ocupado en ESBRAIN: el equipo ya tiene otra obra el ' + f + ' (' + t.toLowerCase() +
+        '). No se ha cambiado para no intercambiarlas: hazlo a mano en la ficha.' : '';
+    });
+  }
+  function asignaPost(it, obj) {
+    return fetch('/api/partner/instalaciones/' + it.uuid + '/asignar-equipo', {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ equipo_id: obj })
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var j = null; try { j = JSON.parse(t); } catch (e) {}
+        var ok = r.ok && !(j && j.error);
+        var txt = ok ? 'Asignado (HTTP ' + r.status + ')' : ((j && (j.error || j.message)) || ('HTTP ' + r.status + ' ' + t.slice(0, 120)));
+        return enviaResultado(it, ok, txt).then(function () { return ok; });
+      });
+    }).catch(function (e) { return enviaResultado(it, false, 'Error de red: ' + e).then(function () { return false; }); });
   }
   function procesaCola(cola) {
     if (!cola || !cola.length) return Promise.resolve(null);
