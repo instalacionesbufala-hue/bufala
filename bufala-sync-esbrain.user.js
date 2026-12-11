@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Búfala · Sync ESBRAIN automático
 // @namespace    https://instalacionesbufala-hue.github.io/bufala
-// @version      2.13.0
+// @version      2.13.1
 // @description  Sincroniza las instalaciones de ESBRAIN con el sistema Búfala. Se ejecuta solo, recarga la página cada 15 minutos y no necesita que nadie pulse nada.
 // @author       Búfala Tech S.L.
 // @match        https://esbrain.esmove.es/*
@@ -33,7 +33,7 @@
   'use strict';
 
   var W = 'https://script.google.com/macros/s/AKfycbxMMeyP9g75p1lxytithxeFfQVbe0cXV3aFHlJObfI05ewIN1mtTxPYBNPYp--BPKc9tw/exec';
-  var VER = '2.12.0';   // v2.12.0: cola del reparto (asigna en ESBRAIN el equipo de las obras aceptadas en el panel) · v2.11.0: disponibilidad de los equipos (turnos de ESBRAIN) y sku/metros de campo, para el reparto diario · v2.10.1: el chat va entero (OFICINA y PARTNER) · v2.10.0: sin dirección en la ficha, manda también el chat · v2.9.0: también los CAMBIO_PRESUPUESTO del historial (repuntes de ESMOVE) · v2.8.0: potencia_contratada (kW)
+  var VER = '2.13.1';   // v2.13.1: el aviso muestra la versión real · v2.13.0: la cola no asigna si el turno de destino ya está ocupado en ESBRAIN (no intercambia) · v2.12.0: cola del reparto (asigna en ESBRAIN el equipo de las obras aceptadas en el panel) · v2.11.0: disponibilidad de los equipos (turnos de ESBRAIN) y sku/metros de campo, para el reparto diario · v2.10.1: el chat va entero (OFICINA y PARTNER) · v2.10.0: sin dirección en la ficha, manda también el chat · v2.9.0: también los CAMBIO_PRESUPUESTO del historial (repuntes de ESMOVE) · v2.8.0: potencia_contratada (kW)
   // v2.7.0 · CLAVE DE SINCRONIZACIÓN. El backend solo acepta envíos con la clave
   // que César fija en el editor (guardarClaveEsbrain). Se escribe UNA vez aquí y
   // queda guardada en Tampermonkey, fuera de este fichero (que es público).
