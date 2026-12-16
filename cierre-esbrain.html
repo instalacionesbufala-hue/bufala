@@ -1,5 +1,11 @@
 <!DOCTYPE html>
-<!-- BÚFALA — Wizard de cierre ESBRAIN · cierre-esbrain.html v1.17.0 (16/12/2026)
+<!-- BÚFALA — Wizard de cierre ESBRAIN · cierre-esbrain.html v1.18.0 (16/12/2026)
+     v1.18.0: POLICHARGER, TAMBIÉN EL LARGO DEL CABLE (César 16/12, E2634695). Hasta ahora, en los
+     Policharger bastaba la marca para proponer un modelo como «el del pedido»: con un pedido
+     «… REARME M7» se propuso «POLICHARGER NW T2», sin largo, y el técnico lo confirmó. Ahora, si
+     el pedido dice los metros (M5, M7, M10…), solo se propone una ficha que diga los mismos
+     («7M», «M7»…); si ninguna los dice, no se propone ninguna y el técnico elige en la lista o
+     escribe el modelo. Misma regla en Código.gs (_cargRasgos_ / _cargDif_, v3.20.200).
      v1.17.0: MATERIAL EN EL MENSAJE DE WHATSAPP (César 16/12). Debajo de «INSTALACIÓN
      FINALIZADA – TODO OK – … METROS FINALES INSTALADOS», el texto que se copia lleva una línea
      por cada cosa indicada en los pasos anteriores (lo que está a 0 no sale): cargador o «Sin
@@ -28,12 +34,6 @@
      cuadro confirmado, el técnico elige cuál de los de a bordo o vinculados (cuadroSku) o
      lo escribe (cuadroRef); si el material especial lo nombra y solo hay uno de ese tipo,
      sale propuesto. cuadroFuente: confirmado | lista | otro | tipo.
-     v1.14.0: SIN CARGADOR Y DUEÑO DEL CARGADOR (César 17/11; casos E2633473 y
-     E2633861). Tercera respuesta en el paso del cargador, «No he instalado
-     cargador», con motivo obligatorio (traslado, lo pone el cliente o segunda
-     visita): se envían sinCargador y sinCargadorMotivo y ningún dato de cargador.
-     Si el cargador elegido sale de un stock que no es el del partner de la obra,
-     el técnico lo confirma y se envía cargadorDuenoDistinto.
      … versiones anteriores: HISTORIAL.md (repo privado panel-src). ⚠️ Aquí, máximo 5 entradas. -->
 <html lang="es">
 <head>
@@ -3887,6 +3887,8 @@ function _rasgosCarg(txt, esCalendario){
   } else {
     r.largo10 = /\b10 ?M\b/.test(t); r.tri = /22 ?KW|TRIF/.test(t); r.prot = /SIN PROTEC/.test(t) ? false : /PROT/.test(t);
   }
+  const mL = t.match(/\bM ?(\d{1,2})\b/) || t.match(/\b(\d{1,2}) ?M\b/);   // v1.18.0: metros de cable («M7», «7M», «5 M»)
+  r.largo = mL ? Number(mL[1]) : null;
   return r;
 }
 // En qué no encaja un modelo del catálogo con lo que pide el calendario ([] = encaja).
@@ -3894,7 +3896,11 @@ function _difCarg(hw, nombreCat){
   const a = _rasgosCarg(hw, true), b = _rasgosCarg(nombreCat, false), d = [];
   if (!a.marca) return ['modelo no reconocido'];
   if (a.marca !== b.marca) return ['marca'];
-  if (a.marca !== 'V2C') return d;                              // Policharger y Tesla Wall Connector: basta la marca
+  if (a.marca === 'POLI'){                                      // v1.18.0 (César 16/12, E2634695): Policharger, marca y largo
+    if (a.largo !== null && a.largo !== b.largo) d.push('largo del cable');   // el pedido dice los metros: la ficha tiene que decir los mismos
+    return d;
+  }
+  if (a.marca !== 'V2C') return d;                              // Tesla Wall Connector: basta la marca
   if (a.tesla !== b.tesla) d.push('cable Tesla');
   if (a.schuko !== b.schuko) d.push('Schuko');
   if (a.pro !== b.pro) d.push('Pro');
