@@ -1,5 +1,8 @@
 <!DOCTYPE html>
-<!-- BÚFALA — Wizard de cierre v2 · build v3.36.0 (16/12/2026)
+<!-- BÚFALA — Wizard de cierre v2 · build v3.36.1 (16/12/2026)
+     v3.36.1 — CARGADOR DEL CLIENTE (igual que cierre-esbrain v1.19.1): con el pedido sin cargador,
+     «¿Lo ha puesto el cliente?»: sí = sin cargador, motivo CLIENTE (no se descuenta nada); no =
+     «Es otro» con texto. InstantBox sin cargador en el pedido sigue sin este paso, como antes.
      v3.36.0 — UN SOLO CARGADOR Y VISITA ANTERIOR (igual que cierre-esbrain v1.19.0; #97): sin
      lista de cargadores; se propone solo la ficha que encaja con el pedido y tiene stock del
      partner de la obra (InstantBox → INSTANTBOX, directos → Búfala). «Sí, es este» o «Es otro»
@@ -15,12 +18,6 @@
      anterior es una visita fallida, el técnico solo ve «Es una nueva visita» y «Salir»; «Corregir
      el cierre» queda solo para el superusuario: al activar el modo admin, el aviso vuelve a
      salir con «Corregir» (también sobre una fallida) y «Seguir con un cierre nuevo».
-     v3.33.0 — TIPO DE CABLE (igual que cierre-esbrain v1.16.0; spec-tipo-de-cable v0.4):
-     «¿Qué cable has usado?» Unipolares (H07Z1-K) o Manguera (RZ1-K), sin nada marcado por
-     defecto; propuesta según la ficha del evento (parámetro «lin» del backend) y
-     confirmación si se elige lo contrario. Tubo obligatorio con cualquier cable; con
-     unipolares y tubo por debajo del 95 % de la línea, pregunta antes de enviar. Campos
-     nuevos: linDetectado, linFuente, linConfirmadoDistinto, tuboPct y tuboConfirmado.
      … versiones anteriores: HISTORIAL.md (repo privado panel-src). ⚠️ Aquí, máximo 5 entradas. -->
 <html lang="es">
 <head>
@@ -4067,7 +4064,7 @@ function cargadorSin(){
 function _errCargador(){
   if (cargadorOculto()) return '';
   if (state.carg.sin) return state.carg.sinMotivo ? '' : 'Indica por qué no se ha instalado el cargador';
-  if (state.carg.respuesta === null) return 'Confirma el cargador: «Sí, es este», «Es otro» o «No he instalado cargador»';
+  if (state.carg.respuesta === null) return String(state.cita.hardware || '').trim() ? 'Confirma el cargador: «Sí, es este», «Es otro» o «No he instalado cargador»' : 'El pedido no trae cargador: indica si lo ha puesto el cliente';
   if (state.carg.respuesta === false && String(state.carg.texto || '').trim().length < 3) return 'Escribe qué cargador has instalado (marca y modelo)';
   return vaError();
 }
@@ -4393,7 +4390,7 @@ function pintarCargador(){   // v3.36.0 (#97)
   const p = duenoPorDefecto(), dp = cargadorDelPedido(), hw = String(state.cita.hardware || '').trim();
   const cargando = state.carg.lista === null, fallo = !cargando && !(state.carg.lista || []).length;
   const siPosible = !cargando && !fallo && (!!dp || !!hw);           // «Sí, es este»: con ficha, o con el texto del pedido
-  if (fallo && state.carg.respuesta === null && !state.carg.sin) state.carg.respuesta = false;   // sin almacén: solo «Es otro»
+  if (fallo && hw && state.carg.respuesta === null && !state.carg.sin) state.carg.respuesta = false;   // sin almacén: solo «Es otro»
   if (state.carg.respuesta === true){                                // la lista pudo llegar después del «Sí»
     if (!siPosible) state.carg.respuesta = false;
     else { state.carg.sku = dp ? dp.sku : ''; state.carg.nombre = dp ? (dp.nombre || dp.sku) : hw; state.carg.dueno = dp ? p : ''; }
@@ -4402,6 +4399,7 @@ function pintarCargador(){   // v3.36.0 (#97)
   const sub = document.getElementById('cargSub'), pSi = document.getElementById('pillCargSi'), pNo = document.getElementById('pillCargNo');
   let t;
   if (state.carg.sin){ n.textContent = 'Sin cargador'; t = 'No se descuenta ningún cargador del almacén'; }
+  else if (!hw && state.carg.respuesta === null){ n.textContent = 'Sin cargador en el pedido'; t = 'El pedido no trae cargador: si lo ha puesto el cliente, no se descuenta nada'; }
   else if (state.carg.respuesta === false){
     n.textContent = state.carg.texto || (dp ? (dp.nombre || dp.sku) : (hw || 'Cargador del pedido'));
     t = fallo ? '⚠️ No se ha podido consultar el almacén: escribe el modelo que has instalado' : (state.carg.texto ? 'Escrito por el técnico · la oficina lo regulariza con el almacén' : 'Escribe aquí abajo el modelo que has instalado');
@@ -4410,15 +4408,19 @@ function pintarCargador(){   // v3.36.0 (#97)
     t = cargando ? 'El del pedido · comprobando el almacén…'
       : dp ? 'El del pedido · se descuenta del stock de ' + nombreDueno(p)
       : hw ? '⚠️ El del pedido · no hay ficha de ' + nombreDueno(p) + ' que encaje en el almacén: la oficina lo regulariza'
-      : '⚠️ El pedido no dice qué cargador es: pulsa «Es otro» y escribe el modelo';
+      : 'El pedido no trae cargador';
   }
   if (sub) sub.textContent = t;
   if (pSi){
-    pSi.style.display = (fallo || (!cargando && !dp && !hw)) ? 'none' : '';
-    pSi.style.opacity = cargando ? '0.45' : ''; pSi.style.pointerEvents = cargando ? 'none' : '';
-    pSi.textContent = cargando ? 'Comprobando el almacén…' : '✓ Sí, es este';
-    pSi.classList.toggle('selected', state.carg.respuesta === true && !state.carg.sin);
+    const espera = cargando && !!hw;                                   // v3.36.1: sin cargador en el pedido no se espera al almacén
+    pSi.style.display = (hw && fallo) ? 'none' : '';
+    pSi.style.opacity = espera ? '0.45' : ''; pSi.style.pointerEvents = espera ? 'none' : '';
+    pSi.textContent = !hw ? 'Sí, lo pone el cliente' : (espera ? 'Comprobando el almacén…' : '✓ Sí, es este');
+    pSi.classList.toggle('selected', hw ? (state.carg.respuesta === true && !state.carg.sin) : (!!state.carg.sin && state.carg.sinMotivo === 'CLIENTE'));
   }
+  if (pNo) pNo.textContent = hw ? 'Es otro' : 'No, he puesto uno';
+  const preg = document.getElementById('cargPregunta');
+  if (preg) preg.textContent = hw ? '¿Es este el cargador que has instalado?' : 'El pedido no trae cargador. ¿Lo ha puesto el cliente?';
   if (pNo) pNo.classList.toggle('selected', state.carg.respuesta === false && !state.carg.sin);
   const pSin = document.getElementById('pillCargSin'), sinW = document.getElementById('cargSinWrap'), ow = document.getElementById('cargOtroWrap');
   if (pSin) pSin.classList.toggle('selected', !!state.carg.sin);
@@ -4443,6 +4445,10 @@ function pintarCargador(){   // v3.36.0 (#97)
   }
 }
 function cargadorConfirmar(si){
+  if (si && !String(state.cita.hardware || '').trim()){                // v3.36.1: el pedido no trae cargador → lo pone el cliente
+    state.carg.sin = true; state.carg.sinMotivo = 'CLIENTE'; state.carg.respuesta = false; state.carg.sku = ''; state.carg.nombre = ''; state.carg.dueno = '';
+    pintarCargador(); return;
+  }
   if (si && state.carg.lista === null) return;                       // aún comprobando el almacén
   state.carg.respuesta = !!si; state.carg.sin = false; state.carg.sinMotivo = '';
   if (!si) setTimeout(() => { const ct = document.getElementById('cargTexto'); if (ct && !ct.value) ct.focus(); }, 60);
