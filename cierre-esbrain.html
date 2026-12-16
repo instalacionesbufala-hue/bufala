@@ -1,5 +1,12 @@
 <!DOCTYPE html>
-<!-- BÚFALA — Wizard de cierre ESBRAIN · cierre-esbrain.html v1.16.1 (26/11/2026)
+<!-- BÚFALA — Wizard de cierre ESBRAIN · cierre-esbrain.html v1.17.0 (16/12/2026)
+     v1.17.0: MATERIAL EN EL MENSAJE DE WHATSAPP (César 16/12). Debajo de «INSTALACIÓN
+     FINALIZADA – TODO OK – … METROS FINALES INSTALADOS», el texto que se copia lleva una línea
+     por cada cosa indicada en los pasos anteriores (lo que está a 0 no sale): cargador o «Sin
+     cargador», línea (metros, manguera o unipolar, sección y fase), cable de datos y RJ45,
+     bornas, tubos, cajas, perforaciones, pica, preinstalación, DPN con su intensidad, trabajos
+     especiales, material previsto confirmado, cuadro, medidor bidireccional y «Otro». Sin
+     precios. La visita fallida y la garantía no cambian. Solo cambia el texto (waMaterial).
      v1.16.1: UNA VISITA FALLIDA NO SE CORRIGE (César 26/11, E2633890). Si el cierre
      anterior es una visita fallida, el técnico solo ve «Es una nueva visita» y «Salir»; «Corregir
      el cierre» queda solo para el superusuario: al activar el modo admin, el aviso vuelve a
@@ -27,13 +34,6 @@
      visita): se envían sinCargador y sinCargadorMotivo y ningún dato de cargador.
      Si el cargador elegido sale de un stock que no es el del partner de la obra,
      el técnico lo confirma y se envía cargadorDuenoDistinto.
-     v1.13.0: CARGADOR DEL PEDIDO (César 17/11; caso E2633526). El modelo que se
-     propone como «el del pedido» tiene que encajar con el calendario en marca,
-     cable Tesla, Schuko, Pro, largo, fase y protecciones; llevar otro a bordo ya
-     no lo convierte en el del pedido. Sin modelo que encaje, no se propone
-     ninguno y el técnico elige. Si elige uno distinto del previsto, tiene que
-     confirmarlo («Sí, he instalado otro»). Se envían cargadorPrevisto,
-     cargadorPrevistoSku, cargadorCatalogo y cargadorCambiado.
      … versiones anteriores: HISTORIAL.md (repo privado panel-src). ⚠️ Aquí, máximo 5 entradas. -->
 <html lang="es">
 <head>
@@ -393,6 +393,7 @@ input,textarea{font-family:inherit; -webkit-appearance:none; font-size:16px}
   font-size:13px; margin-bottom:14px; position:relative; line-height:1.5;
   color:var(--text); word-break:break-word;
 }
+#waText{ white-space:pre-wrap; }
 .btn-copy{
   position:absolute; top:10px; right:10px; background:var(--accent); color:white;
   border:none; padding:7px 14px; border-radius:6px; font-size:12px; cursor:pointer; font-weight:600;
@@ -4708,6 +4709,58 @@ resumenBloques = function(){
   const otro = String((_sp$('otroMaterial') || {}).value || '').trim(); if (otro) mats.push('Escrito: ' + otro);
   h += fila('ALGO MÁS', mats.length ? mats.map(mini).join('') : mini('Nada más'), 6, 'extras');
   cont.innerHTML = h;
+};
+
+// ── v1.17.0 (César 16/12): mensaje de WhatsApp con el material gastado ──
+// Debajo de «INSTALACIÓN FINALIZADA…», una línea por cada cosa que el técnico ha indicado (lo que está a 0 no sale).
+// Sin precios. Solo instalación terminada: la visita fallida y la garantía no pasan por aquí.
+function waMaterial(){
+  const L = [], n = v => String(Math.round(v * 10) / 10).replace('.', ',');
+  if (typeof cargadorOculto !== 'function' || !cargadorOculto()){
+    if (state.carg && state.carg.sin) L.push('Sin cargador' + (state.carg.sinMotivo ? ' (' + ({ TRASLADO: 'traslado', CLIENTE: 'lo pone el cliente', SEGUNDA_VISITA: 'segunda visita' }[state.carg.sinMotivo] || state.carg.sinMotivo) + ')' : ''));
+    else { const c = String((state.carg && state.carg.nombre) || state.cita.hardware || '').trim(); if (c) L.push('Cargador: ' + c); }
+  }
+  const ml = _spNum('metrosLinea');
+  if (ml > 0) L.push(n(ml) + ' m ' + (state.data.tipoLinea === 'manguera' ? 'manguera RZ1-K' : 'cable unipolar H07Z1-K') +
+                     (state.data.seccion ? ' ' + String(state.data.seccion).replace('.', ',') + ' mm²' : '') +
+                     (state.data.fase === 'trif' ? ' trifásico' : state.data.fase === 'mono' ? ' monofásico' : ''));
+  const cd = state.data.cableDatos || 'UTP', mu = _spNum('metrosUtp');
+  if (mu > 0) L.push(n(mu) + ' m cable de datos ' + (SP_CABLE_TXT[cd] || cd) + (cd === 'UTP' && _spNum('rj45') > 0 ? ' · ' + n(_spNum('rj45')) + ' RJ45' : ''));
+  if (state.type === 'comunitaria'){
+    const bt = { wago: 'WAGO', pnx: 'Phoenix' }[state.data.bornasTipo] || '';
+    if (_spNum('bornasMono') > 0) L.push(n(_spNum('bornasMono')) + ' kit bornas monofásicas' + (bt ? ' ' + bt : ''));
+    if (_spNum('bornasTrif') > 0) L.push(n(_spNum('bornasTrif')) + ' kit bornas trifásicas' + (bt ? ' ' + bt : ''));
+  }
+  const fuera = { mag1025: 1, mag32: 1, mag40: 1 }; TRABAJOS.forEach(t => { fuera[t.id] = 1; });
+  document.querySelectorAll('[data-mat] .material-input').forEach(i => {
+    const b = i.closest('[data-mat]'), id = b.getAttribute('data-mat'), v = parseFloat(i.value) || 0;
+    if (v <= 0 || fuera[id] || b.classList.contains('mat-oculto')) return;
+    const nm = b.querySelector('.material-name'), un = String((b.querySelector('.material-unit') || {}).textContent || '').trim();
+    L.push(n(v) + (un ? ' ' + un : '') + ' ' + (nm && nm.firstChild ? String(nm.firstChild.textContent).trim() : id));
+  });
+  const dp = dpnDetalle(); if (dp) L.push('DPN: ' + dp);
+  TRABAJOS.forEach(t => { if (!isTrabajoEspecialActivo(t.id)) return;
+    const m = t.type === 'toggle-metros' ? (parseFloat((_sp$('mat_' + t.id) || {}).value) || 0) : 0;
+    L.push(t.name + (m > 0 ? ' · ' + n(m) + ' m' : '')); });
+  const P = state.prev || {}, items = (P.items || []).filter(it => it.tipo !== 'cargador' && it.tipo !== 'cuadro');
+  items.forEach((it, k) => { const r = (P.resp || {})[k] || {};
+    const alt = r.alt != null ? (((P.alternativas || {})[it.tipo] || [])[r.alt] || null) : null;
+    const nom = r.si === true ? (it.nombre || it.sku) : alt ? (alt.nombre || alt.sku) : (r.si === false && r.nota ? r.nota : '');
+    if (nom) L.push(String(nom)); });
+  { const d = {}; datosPrevisto(d); if (d.cuadroNombre) L.push('Cuadro: ' + d.cuadroNombre); }
+  if (typeof esSolar === 'function' && esSolar()){
+    const md = { mono: 'monofásico', trif: 'trifásico' }[state.data.medidorBidireccional];
+    if (md) L.push('Medidor bidireccional ' + md);
+  }
+  const otro = String((_sp$('otroMaterial') || {}).value || '').trim(); if (otro) L.push('Otro: ' + otro);
+  return L;
+}
+const _waUpdOrig = updateSummary;
+updateSummary = function(){
+  const r = _waUpdOrig.apply(this, arguments);
+  try { const w = _sp$('waText'); if (w && state.type !== 'fallida'){ const L = waMaterial(); if (L.length) w.textContent += '\n\n' + L.join('\n'); } }
+  catch (e) { console.warn('Resumen de material para WhatsApp:', e); }
+  return r;
 };
 
 // ── Antes de enviar: si falta algo, se lleva a esa pregunta ──
