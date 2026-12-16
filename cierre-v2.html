@@ -1,5 +1,8 @@
 <!DOCTYPE html>
-<!-- BÚFALA — Wizard de cierre v2 · build v3.34.0 (16/12/2026)
+<!-- BÚFALA — Wizard de cierre v2 · build v3.35.0 (16/12/2026)
+     v3.35.0 — POLICHARGER, TAMBIÉN EL LARGO DEL CABLE (igual que cierre-esbrain v1.18.0): si el
+     pedido dice los metros, solo se propone una ficha de Policharger con los mismos; si no hay
+     ninguna, el técnico elige en la lista o escribe el modelo.
      v3.34.0 — MATERIAL EN EL MENSAJE DE WHATSAPP (igual que cierre-esbrain v1.17.0): el texto
      que se copia al terminar lleva, debajo de la línea de siempre, el material indicado en los
      pasos anteriores, una línea por cosa y sin precios. Fallida y garantía, igual que antes.
@@ -18,11 +21,6 @@
      (PROPIA, CLIENTE, SUMINISTRO, ESMOVE), obligatorias, y lo encontrado (obligatorio).
      Fotos y vídeos como en la fallida. Sin material ni cargador: no consulta nada al abrir.
      Envía despFallido, esGarantia, causaGarantia y obraOriginal (sin causaFallida).
-     v3.31.0 — CIERRE DE UN TOQUE (igual que cierre-esbrain v1.15.0): una pregunta por
-     pantalla en los pasos 4 y 6, avance solo a los 2 s, resumen que lleva a cada pregunta,
-     campos tipoCable, bornasTipo, cableDatos APANTALLADO y otroMaterial, y #30 (qué
-     cuadro: cuadroSku de la lista o cuadroRef escrito). En InstantBox, la lista de
-     cargadores solo trae los que tiene InstantBox (almacén o a bordo).
      … versiones anteriores: HISTORIAL.md (repo privado panel-src). ⚠️ Aquí, máximo 5 entradas. -->
 <html lang="es">
 <head>
@@ -4006,6 +4004,8 @@ function _rasgosCarg(txt, esCalendario){
   } else {
     r.largo10 = /\b10 ?M\b/.test(t); r.tri = /22 ?KW|TRIF/.test(t); r.prot = /SIN PROTEC/.test(t) ? false : /PROT/.test(t);
   }
+  const mL = t.match(/\bM ?(\d{1,2})\b/) || t.match(/\b(\d{1,2}) ?M\b/);   // v3.35.0: metros de cable («M7», «7M», «5 M»)
+  r.largo = mL ? Number(mL[1]) : null;
   return r;
 }
 // En qué no encaja un modelo del catálogo con lo que pide el calendario ([] = encaja).
@@ -4013,7 +4013,11 @@ function _difCarg(hw, nombreCat){
   const a = _rasgosCarg(hw, true), b = _rasgosCarg(nombreCat, false), d = [];
   if (!a.marca) return ['modelo no reconocido'];
   if (a.marca !== b.marca) return ['marca'];
-  if (a.marca !== 'V2C') return d;                              // Policharger y Tesla Wall Connector: basta la marca
+  if (a.marca === 'POLI'){                                      // v3.35.0 (César 16/12, E2634695): Policharger, marca y largo
+    if (a.largo !== null && a.largo !== b.largo) d.push('largo del cable');   // el pedido dice los metros: la ficha tiene que decir los mismos
+    return d;
+  }
+  if (a.marca !== 'V2C') return d;                              // Tesla Wall Connector: basta la marca
   if (a.tesla !== b.tesla) d.push('cable Tesla');
   if (a.schuko !== b.schuko) d.push('Schuko');
   if (a.pro !== b.pro) d.push('Pro');
