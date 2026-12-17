@@ -1,5 +1,7 @@
 <!DOCTYPE html>
-<!-- BÚFALA — Wizard de cierre v2 · build v3.36.1 (16/12/2026)
+<!-- BÚFALA — Wizard de cierre v2 · build v3.36.2 (17/12/2026)
+     v3.36.2 — POLICHARGER SIN LARGO EN EL PEDIDO (igual que cierre-esbrain v1.19.2): sin metros en el
+     pedido se propone el de 5 m; el de 7 m solo con M7.
      v3.36.1 — CARGADOR DEL CLIENTE (igual que cierre-esbrain v1.19.1): con el pedido sin cargador,
      «¿Lo ha puesto el cliente?»: sí = sin cargador, motivo CLIENTE (no se descuenta nada); no =
      «Es otro» con texto. InstantBox sin cargador en el pedido sigue sin este paso, como antes.
@@ -11,13 +13,6 @@
      v3.35.0 — POLICHARGER, TAMBIÉN EL LARGO DEL CABLE (igual que cierre-esbrain v1.18.0): si el
      pedido dice los metros, solo se propone una ficha de Policharger con los mismos; si no hay
      ninguna, el técnico elige en la lista o escribe el modelo.
-     v3.34.0 — MATERIAL EN EL MENSAJE DE WHATSAPP (igual que cierre-esbrain v1.17.0): el texto
-     que se copia al terminar lleva, debajo de la línea de siempre, el material indicado en los
-     pasos anteriores, una línea por cosa y sin precios. Fallida y garantía, igual que antes.
-     v3.33.1 — UNA VISITA FALLIDA NO SE CORRIGE (César 26/11, E2633890). Si el cierre
-     anterior es una visita fallida, el técnico solo ve «Es una nueva visita» y «Salir»; «Corregir
-     el cierre» queda solo para el superusuario: al activar el modo admin, el aviso vuelve a
-     salir con «Corregir» (también sobre una fallida) y «Seguir con un cierre nuevo».
      … versiones anteriores: HISTORIAL.md (repo privado panel-src). ⚠️ Aquí, máximo 5 entradas. -->
 <html lang="es">
 <head>
@@ -4015,7 +4010,7 @@ function _difCarg(hw, nombreCat){
   if (!a.marca) return ['modelo no reconocido'];
   if (a.marca !== b.marca) return ['marca'];
   if (a.marca === 'POLI'){                                      // v3.35.0 (César 16/12, E2634695): Policharger, marca y largo
-    if (a.largo !== null && a.largo !== b.largo) d.push('largo del cable');   // el pedido dice los metros: la ficha tiene que decir los mismos
+    if ((a.largo === null ? 5 : a.largo) !== b.largo) d.push('largo del cable');   // v3.36.2: la ficha dice los metros del pedido; sin metros en el pedido, el de 5 m (César 17/12)
     return d;
   }
   if (a.marca !== 'V2C') return d;                              // Tesla Wall Connector: basta la marca
