@@ -1,5 +1,7 @@
 <!DOCTYPE html>
-<!-- BÚFALA — Wizard de cierre ESBRAIN · cierre-esbrain.html v1.19.1 (16/12/2026)
+<!-- BÚFALA — Wizard de cierre ESBRAIN · cierre-esbrain.html v1.19.2 (17/12/2026)
+     v1.19.2: POLICHARGER SIN LARGO EN EL PEDIDO (César 17/12). Si el pedido no dice los metros del
+     cable, se propone el de 5 m (el estándar); el de 7 m (pedido especial) solo con M7 en el pedido.
      v1.19.1: CARGADOR DEL CLIENTE (César 16/12; E2634212 BMW GEN4, E2634343 Wallbox Pulsar). Si el
      pedido no trae cargador (HARDWARE vacío), el paso pregunta «El pedido no trae cargador. ¿Lo ha
      puesto el cliente?»: «Sí, lo pone el cliente» = cierre sin cargador con motivo CLIENTE
@@ -19,17 +21,6 @@
      el pedido dice los metros (M5, M7, M10…), solo se propone una ficha que diga los mismos
      («7M», «M7»…); si ninguna los dice, no se propone ninguna y el técnico elige en la lista o
      escribe el modelo. Misma regla en Código.gs (_cargRasgos_ / _cargDif_, v3.20.200).
-     v1.17.0: MATERIAL EN EL MENSAJE DE WHATSAPP (César 16/12). Debajo de «INSTALACIÓN
-     FINALIZADA – TODO OK – … METROS FINALES INSTALADOS», el texto que se copia lleva una línea
-     por cada cosa indicada en los pasos anteriores (lo que está a 0 no sale): cargador o «Sin
-     cargador», línea (metros, manguera o unipolar, sección y fase), cable de datos y RJ45,
-     bornas, tubos, cajas, perforaciones, pica, preinstalación, DPN con su intensidad, trabajos
-     especiales, material previsto confirmado, cuadro, medidor bidireccional y «Otro». Sin
-     precios. La visita fallida y la garantía no cambian. Solo cambia el texto (waMaterial).
-     v1.16.1: UNA VISITA FALLIDA NO SE CORRIGE (César 26/11, E2633890). Si el cierre
-     anterior es una visita fallida, el técnico solo ve «Es una nueva visita» y «Salir»; «Corregir
-     el cierre» queda solo para el superusuario: al activar el modo admin, el aviso vuelve a
-     salir con «Corregir» (también sobre una fallida) y «Seguir con un cierre nuevo».
      … versiones anteriores: HISTORIAL.md (repo privado panel-src). ⚠️ Aquí, máximo 5 entradas. -->
 <html lang="es">
 <head>
@@ -3897,7 +3888,7 @@ function _difCarg(hw, nombreCat){
   if (!a.marca) return ['modelo no reconocido'];
   if (a.marca !== b.marca) return ['marca'];
   if (a.marca === 'POLI'){                                      // v1.18.0 (César 16/12, E2634695): Policharger, marca y largo
-    if (a.largo !== null && a.largo !== b.largo) d.push('largo del cable');   // el pedido dice los metros: la ficha tiene que decir los mismos
+    if ((a.largo === null ? 5 : a.largo) !== b.largo) d.push('largo del cable');   // v1.19.2: la ficha dice los metros del pedido; sin metros en el pedido, el de 5 m (César 17/12)
     return d;
   }
   if (a.marca !== 'V2C') return d;                              // Tesla Wall Connector: basta la marca
