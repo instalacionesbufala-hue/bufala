@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Búfala Tech — No puedo finalizar hoy</title>
+<!-- BÚFALA — Botón «⏸️ NO PUEDO FINALIZAR HOY LA INSTALACIÓN» · no-terminada.html v1.0.0 (18/12/2026)
+     v1.0.0 (#99, César 18/12): el técnico que deja la obra a medias lo dice desde el evento del calendario:
+     motivo (obligatorio) y «¿Has dejado el cargador instalado?» (No por defecto; con Sí, el del pedido u
+     «Es otro» con texto). Acción registrarNoTerminada: pestaña «⏸️ No terminadas», evento en rosa y correo.
+     No es una visita fallida (ni pre-factura ni presupuesto): la obra sigue abierta. No consulta nada al abrir.
+     Historial: HISTORIAL.md (repo privado panel-src). ⚠️ Aquí, máximo 5 entradas. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<style>
+:root{--grafito:#2d2b29;--dorado:#c9a46e;--crema:#f6f2ec;--borde:#e3d9cb;--rosa:#e67c9a}
+*{box-sizing:border-box}
+body{margin:0;font-family:Manrope,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--crema);color:var(--grafito);min-height:100vh;display:flex;flex-direction:column}
+.cab{background:var(--grafito);color:var(--crema);padding:calc(16px + env(safe-area-inset-top,0px)) 20px 14px;font-weight:800;letter-spacing:1px;font-size:13px}
+.main{flex:1;max-width:520px;width:100%;margin:0 auto;padding:22px 18px calc(28px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:16px}
+.obra{background:#fff;border:1px solid var(--borde);border-radius:14px;padding:14px 16px}
+.obra .cli{font-size:19px;font-weight:800}
+.obra .num{font-size:14px;color:#5c5650;margin-top:3px}
+h1{font-size:22px;margin:4px 0 0}
+p{margin:0;color:#5c5650;font-size:15px;line-height:1.4}
+.lbl{font-size:15px;font-weight:800;margin-bottom:8px}
+.pills{display:grid;gap:8px}
+.pill{background:#fff;border:2px solid var(--borde);border-radius:12px;padding:14px 12px;font-size:16px;font-weight:700;text-align:center;min-height:52px;cursor:pointer;user-select:none}
+.pill.sel{border-color:var(--grafito);background:var(--grafito);color:var(--crema)}
+input[type=text]{width:100%;border:2px solid var(--borde);border-radius:12px;padding:13px 12px;font-family:inherit;font-size:17px;font-weight:600;background:#fff}
+.pedido{background:#fff;border:1px dashed var(--borde);border-radius:12px;padding:10px 12px;font-size:15px;font-weight:700;margin-bottom:8px}
+.oculto{display:none}
+#boton{border:0;border-radius:20px;background:var(--dorado);color:var(--grafito);font-family:inherit;font-size:22px;font-weight:800;letter-spacing:.5px;padding:24px 16px;min-height:80px;box-shadow:0 6px 0 #a8834f}
+#boton:active{transform:translateY(3px);box-shadow:0 3px 0 #a8834f}
+#boton[disabled]{opacity:.6}
+.msg{border-radius:14px;padding:14px 16px;font-size:16px;font-weight:700;display:none}
+.ok{display:block;background:#e9f2e4;border:2px solid #8fb07a;color:#2f4a1f}
+.error{display:block;background:#fbece7;border:2px solid #d9805e;color:#7a2d12}
+.espera{display:block;background:#f7ecd9;border:2px solid var(--dorado);color:#5a3b0a}
+</style>
+</head>
+<body>
+<div class="cab">BÚFALA · OBRA A MEDIAS</div>
+<div class="main" id="main">
+  <div class="obra"><div class="cli" id="cli">—</div><div class="num" id="num">—</div></div>
+  <h1>⏸️ No puedo finalizar hoy la instalación</h1>
+  <p>No es una visita fallida: la obra sigue abierta para terminarla otro día.</p>
+
+  <div>
+    <div class="lbl">¿Por qué no se termina hoy?</div>
+    <div class="pills" id="motivos"></div>
+    <div id="otroWrap" class="oculto" style="margin-top:8px"><input type="text" id="motivoTexto" maxlength="300" placeholder="Explica el motivo" autocomplete="off"></div>
+  </div>
+
+  <div>
+    <div class="lbl">¿Has dejado el cargador instalado?</div>
+    <div class="pills" style="grid-template-columns:1fr 1fr">
+      <div class="pill sel" id="dejNo" onclick="dejado(false)">No</div>
+      <div class="pill" id="dejSi" onclick="dejado(true)">Sí</div>
+    </div>
+    <div id="cargWrap" class="oculto" style="margin-top:10px">
+      <div id="pedWrap">
+        <div class="pedido" id="pedido"></div>
+        <div class="pills" style="grid-template-columns:1fr 1fr">
+          <div class="pill" id="esEste" onclick="cual('pedido')">Sí, es este</div>
+          <div class="pill" id="esOtro" onclick="cual('otro')">Es otro</div>
+        </div>
+      </div>
+      <div id="textoWrap" class="oculto" style="margin-top:8px">
+        <div class="lbl" style="font-size:14px">¿Qué cargador has dejado?</div>
+        <input type="text" id="cargTexto" maxlength="120" placeholder="Marca y modelo (y metros de cable)" autocomplete="off" autocapitalize="characters">
+      </div>
+      <p style="margin-top:8px;font-size:14px">Queda apartado en la furgoneta hasta que se cierre la obra.</p>
+    </div>
+  </div>
+
+  <button type="button" id="boton" onclick="enviar()">⏸️ ENVIAR</button>
+  <div class="msg" id="msg"></div>
+</div>
+<script>
+const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxMMeyP9g75p1lxytithxeFfQVbe0cXV3aFHlJObfI05ewIN1mtTxPYBNPYp--BPKc9tw/exec';
+const MOTIVOS = [['TIEMPO', 'Falta de tiempo'], ['MATERIAL_SOCIO', 'Falta material del socio / ESMOVE'], ['CLIENTE', 'Problema del cliente o la vivienda'],
+                 ['CAMBIO_PEDIDO', 'Cambio de pedido de ESMOVE'], ['OTRO', 'Otro']];
+const p = new URLSearchParams(location.search);
+const obra = { numInst: (p.get('numInst') || '').trim().toUpperCase(), equipo: p.get('equipo') || '', cliente: p.get('cliente') || '', hw: (p.get('hw') || '').trim() };
+const st = { motivo: '', dejado: false, cual: null, envioId: obra.numInst + '_' + Date.now(), enviado: false };
+document.getElementById('cli').textContent = obra.cliente || 'Obra';
+document.getElementById('num').textContent = [obra.numInst, obra.equipo].filter(Boolean).join(' · ') || '—';
+document.getElementById('pedido').textContent = obra.hw ? 'Pedido: ' + obra.hw : '';
+document.getElementById('motivos').innerHTML = MOTIVOS.map(m => '<div class="pill" data-m="' + m[0] + '" onclick="motivo(\'' + m[0] + '\')">' + m[1] + '</div>').join('');
+function motivo(m){ st.motivo = m; pintar(); if (m === 'OTRO') setTimeout(() => document.getElementById('motivoTexto').focus(), 60); }
+function dejado(si){ st.dejado = !!si; if (!si) st.cual = null; else if (!obra.hw) st.cual = 'otro'; pintar(); }
+function cual(c){ st.cual = c; pintar(); if (c === 'otro') setTimeout(() => document.getElementById('cargTexto').focus(), 60); }
+function pintar(){
+  document.querySelectorAll('#motivos .pill').forEach(x => x.classList.toggle('sel', x.dataset.m === st.motivo));
+  document.getElementById('otroWrap').classList.toggle('oculto', st.motivo !== 'OTRO');
+  document.getElementById('dejNo').classList.toggle('sel', !st.dejado);
+  document.getElementById('dejSi').classList.toggle('sel', st.dejado);
+  document.getElementById('cargWrap').classList.toggle('oculto', !st.dejado);
+  document.getElementById('pedWrap').classList.toggle('oculto', !obra.hw);
+  document.getElementById('esEste').classList.toggle('sel', st.cual === 'pedido');
+  document.getElementById('esOtro').classList.toggle('sel', st.cual === 'otro');
+  document.getElementById('textoWrap').classList.toggle('oculto', !(st.dejado && st.cual === 'otro'));
+}
+function aviso(cls, txt){ const m = document.getElementById('msg'); m.className = 'msg ' + cls; m.textContent = txt; m.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+function error(){
+  if (!obra.numInst) return 'El enlace no trae el número de la obra. Avisa a la oficina.';
+  if (!st.motivo) return 'Elige por qué no se termina hoy.';
+  if (st.motivo === 'OTRO' && document.getElementById('motivoTexto').value.trim().length < 3) return 'Escribe el motivo.';
+  if (st.dejado && !st.cual) return 'Indica si el cargador que has dejado es el del pedido o es otro.';
+  if (st.dejado && st.cual === 'otro' && document.getElementById('cargTexto').value.trim().length < 3) return 'Escribe qué cargador has dejado (marca y modelo).';
+  return '';
+}
+async function enviar(){
+  if (st.enviado) return;
+  const e = error(); if (e){ aviso('error', e); return; }
+  const b = document.getElementById('boton'); b.disabled = true;
+  aviso('espera', 'Enviando… no cierres esta pantalla.');
+  const datos = { accion: 'registrarNoTerminada', numInst: obra.numInst, equipo: obra.equipo, cliente: obra.cliente, hw: obra.hw,
+    motivo: st.motivo, motivoTexto: document.getElementById('motivoTexto').value.trim(), dejado: st.dejado, envioId: st.envioId };
+  if (st.dejado){ datos.cargadorFuente = st.cual; datos.cargadorTexto = st.cual === 'pedido' ? obra.hw : document.getElementById('cargTexto').value.trim(); }
+  for (let intento = 0; intento < 3; intento++){
+    try {
+      const form = new URLSearchParams(); form.set('payload', JSON.stringify(datos));
+      const r = await (await fetch(WEB_APP_URL, { method: 'POST', body: form, redirect: 'follow' })).json();
+      if (r && r.ok){ st.enviado = true; aviso('ok', '✅ Apuntado. La obra sigue abierta' + (st.dejado ? ' y el cargador queda apartado en tu furgoneta.' : '.')); b.textContent = '✅ ENVIADO'; return; }
+      aviso('error', (r && r.motivo) || 'No se ha podido apuntar.'); b.disabled = false; return;
+    } catch (err) { if (intento < 2) await new Promise(r => setTimeout(r, 3000 * (intento + 1))); }
+  }
+  aviso('error', 'Sin conexión con la oficina. Vuelve a pulsar en un momento.'); b.disabled = false;
+}
+</script>
+</body>
+</html>
