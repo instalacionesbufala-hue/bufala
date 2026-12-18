@@ -1,5 +1,12 @@
 <!DOCTYPE html>
-<!-- BÚFALA — Wizard de cierre ESBRAIN · cierre-esbrain.html v1.19.2 (17/12/2026)
+<!-- BÚFALA — Wizard de cierre ESBRAIN · cierre-esbrain.html v1.20.0 (18/12/2026)
+     v1.20.0: OBRA A MEDIAS Y CARGADOR DEJADO INSTALADO (#99, César 18/12). Sale de la lista la causa
+     NO_TERMINADA: si el técnico escribe «no nos dio tiempo» o parecido, se le indica que use el botón
+     «⏸️ NO PUEDO FINALIZAR HOY» del evento (no es una visita fallida). En la fallida con causa ajena,
+     «¿Has dejado el cargador instalado?» (No por defecto); con Sí, «Es este» u «Es otro» con texto:
+     cargadorDejadoInstalado + los campos del cargador de la #97. En el cierre final, si el «pre» trae
+     la visita anterior apuntada (va.a), se envía su equipo y fecha sin preguntar; con va.n (se apuntó
+     que no se dejó), no se pregunta.
      v1.19.2: POLICHARGER SIN LARGO EN EL PEDIDO (César 17/12). Si el pedido no dice los metros del
      cable, se propone el de 5 m (el estándar); el de 7 m (pedido especial) solo con M7 en el pedido.
      v1.19.1: CARGADOR DEL CLIENTE (César 16/12; E2634212 BMW GEN4, E2634343 Wallbox Pulsar). Si el
@@ -904,6 +911,7 @@ html,body{overflow-x:hidden}
         <input class="input" id="cargVaFecha" type="date" style="width:100%" onchange="cargadorVaFecha(this.value)">
       </div>
     </div>
+    <div class="hint" id="cargVaApInfo" style="display:none; margin-top:12px; color:#2d6a4f; font-weight:600"></div>
     <div class="hint" id="cargVaLinkWrap" style="display:none; margin-top:12px"><a href="#" onclick="cargadorVaAbrir(); return false;" style="color:#57534e; text-decoration:underline">El cargador ya estaba puesto (otra visita u otro equipo)</a></div>
   </div>
   <div class="sec-h-mat" id="previstoTitulo" style="display:none">MATERIAL PREVISTO PARA ESTA OBRA</div>
@@ -1069,11 +1077,31 @@ html,body{overflow-x:hidden}
         <option value="RETRASO_ENCADENADO">Retraso de la obra anterior</option>
       </optgroup>
       <optgroup label="Causas propias (no se factura)">
-        <option value="NO_TERMINADA">No terminada (no imputable a ESMOVE ni al partner)</option>
         <option value="MATERIAL_PROPIO">Nos faltó material propio</option>
       </optgroup>
     </select>
     <div class="hint" id="causaAviso"></div>
+  </div>
+  <div class="field" id="fcWrap" style="display:none">   <!-- v1.20.0 (#99) -->
+    <label class="label">¿Has dejado el cargador instalado?</label>
+    <div class="pills" style="grid-template-columns:1fr 1fr">
+      <div class="pill selected" id="pillFcNo" onclick="fcDejado(false)">No</div>
+      <div class="pill" id="pillFcSi" onclick="fcDejado(true)">Sí</div>
+    </div>
+    <div id="fcSiWrap" style="display:none; margin-top:10px">
+      <div id="fcPedWrap">
+        <div class="hint" id="fcPedido" style="margin-bottom:8px"></div>
+        <div class="pills" style="grid-template-columns:1fr 1fr">
+          <div class="pill" id="pillFcEste" onclick="fcCual('este')">Sí, es este</div>
+          <div class="pill" id="pillFcOtro" onclick="fcCual('otro')">Es otro</div>
+        </div>
+      </div>
+      <div id="fcOtroWrap" style="display:none; margin-top:10px">
+        <div class="label" style="margin-bottom:6px">¿Qué cargador has dejado?</div>
+        <input class="input" id="fcTexto" type="text" maxlength="80" autocomplete="off" autocapitalize="characters" placeholder="Marca y modelo (y metros de cable)" style="width:100%; font-size:17px; font-weight:600" oninput="state.fc.texto = this.value">
+      </div>
+      <div class="hint" style="margin-top:6px">Queda apartado en la furgoneta hasta que se cierre la obra.</div>
+    </div>
   </div>
 
   <div class="field">
@@ -1282,7 +1310,7 @@ const FOTOS = [
 const state = {
   currentScreen: 1,
   totalScreens: 12,
-  carg: { lista: null, duenos: [], respuesta: null, sku: '', dueno: '', nombre: '', texto: '', va: null, vaPre: null },   // v1.19.0 (#97)   // v1.5.0
+  carg: { lista: null, duenos: [], respuesta: null, sku: '', dueno: '', nombre: '', texto: '', va: null, vaPre: null, vaAp: null, vaNo: false }, fc: { dejado: false, cual: null, texto: '' },   // v1.19.0 (#97)   // v1.5.0
   seccionManual: false,
   fijacion: '',                                                     // v1.8.0
   type: null,
@@ -1659,6 +1687,7 @@ function validateScreen(num){
     if (!causa){ showError('Elige la causa de la visita fallida'); return false; }
     const motivo = document.getElementById('motivoFallido').value.trim();
     if (causa === 'INVIABLE' && !motivo){ showError('Indica en el detalle por qué es inviable, insegura o sin permisos'); return false; }
+    const eFc = fcError(); if (eFc){ showError(eFc); return false; }   // v1.20.0 (#99)
   }
   return true;
 }
@@ -2473,6 +2502,7 @@ function recolectarDatos(esFallida){
     { const sel = document.getElementById('causaFallida'), det = document.getElementById('motivoFallido').value.trim();
       const txt = sel.selectedIndex > 0 ? sel.options[sel.selectedIndex].text : '';
       datos.motivoFallido = txt + (det ? ' — ' + det : ''); }
+    if (fcVisible()) fcDatos(datos);   // v1.20.0 (#99): cargador dejado instalado (solo causa ajena)
     return datos;
   }
 
@@ -2525,7 +2555,8 @@ function recolectarDatos(esFallida){
         datos.cargadorFuente = 'otro'; datos.cargadorOtro = _txt; datos.cargadorNombre = _txt;
         if (state.carg.respuesta === true) datos.cargadorOtroEsPedido = true;
       }
-      if (vaVisible()){
+      if (state.carg.vaAp){ datos.cargadorEquipoOrigen = state.carg.vaAp.e; if (state.carg.vaAp.f) datos.cargadorFechaOrigen = state.carg.vaAp.f; }   // v1.20.0 (#99)
+      else if (vaVisible()){
         const _v = state.carg.va || {};
         if (_v.resp === 'si' && _v.eq){ datos.cargadorEquipoOrigen = _v.eq; if (_v.f) datos.cargadorFechaOrigen = _v.f; }
         else if (_v.resp === 'nose') datos.cargadorEquipoOrigen = 'NO_SABE';
@@ -3952,7 +3983,7 @@ function _vaEquipos(){
   if (s.size < 2) ['Búfala 1', 'Búfala 2', 'Búfala 3', 'Búfala 4', 'Búfala 5'].forEach(add);
   return Array.from(s).sort((a, b) => parseInt(a.slice(7), 10) - parseInt(b.slice(7), 10));
 }
-function vaVisible(){ return !cargadorOculto() && !state.carg.sin && (!!state.carg.vaPre || !!(state.carg.va && state.carg.va.abierto)); }
+function vaVisible(){ return !cargadorOculto() && !state.carg.sin && !state.carg.vaAp && !state.carg.vaNo && (!!state.carg.vaPre || !!(state.carg.va && state.carg.va.abierto)); }
 function vaError(){
   if (!vaVisible()) return '';
   const v = state.carg.va || {};
@@ -4214,7 +4245,6 @@ const CAUSAS_PROPIAS = ['NO_TERMINADA', 'MATERIAL_PROPIO'];
 const CAUSA_CLAVES = [
   ['ORDEN_TRABAJO',       /orden de trabajo|no previst|no estaba en el (pedido|encargo)|falta(ba)? .*(pedido|encargo)/],
   ['MATERIAL_PROPIO',     /nos falt|faltaba material|sin material|se nos olvid|no llevabamos/],
-  ['NO_TERMINADA',        /no (nos )?dio tiempo|sin terminar|no termin|a medias|queda pendiente/],
   ['INVIABLE',            /inviable|insegur|peligr|permiso|no autoriz|comunidad no|imposible/],
   ['CANCELACION_CLIENTE', /cancel|anul|no quiere|desist|ya no le interesa/],
   ['ACCESO',              /acceso|no (estaba|habia nadie|abri|contest)|ausente|llave|cerrad/],
@@ -4227,11 +4257,57 @@ function causaElegida(){
   state.causaManual = true;
   pintarCausa();
 }
+// ── v1.20.0 (#99, César 18/12): en la fallida con causa ajena, ¿ha dejado el cargador instalado? No por defecto.
+// Con Sí: el del pedido («Sí, es este»: ficha del partner si encaja; si no, su texto) u «Es otro» con texto.
+function fcVisible(){ const c = document.getElementById('causaFallida').value; return !state.esGarantia && !!c && CAUSAS_PROPIAS.indexOf(c) < 0; }
+function fcDejado(si){ state.fc.dejado = !!si; if (!si){ state.fc.cual = null; } else if (!String(state.cita.hardware || '').trim()) state.fc.cual = 'otro'; pintarFc(); }
+function fcCual(c){ state.fc.cual = c; pintarFc(); if (c === 'otro') setTimeout(() => { const t = document.getElementById('fcTexto'); if (t && !t.value) t.focus(); }, 60); }
+function pintarFc(){
+  const w = document.getElementById('fcWrap'); if (!w) return;
+  const vis = fcVisible(), hw = String(state.cita.hardware || '').trim();
+  w.style.display = vis ? 'block' : 'none';
+  if (!vis) return;
+  document.getElementById('pillFcNo').classList.toggle('selected', !state.fc.dejado);
+  document.getElementById('pillFcSi').classList.toggle('selected', !!state.fc.dejado);
+  document.getElementById('fcSiWrap').style.display = state.fc.dejado ? 'block' : 'none';
+  document.getElementById('fcPedWrap').style.display = hw ? 'block' : 'none';
+  document.getElementById('fcPedido').textContent = hw ? 'Pedido: ' + hw.replace(/\\n|\n/g, ' · ') : '';
+  document.getElementById('pillFcEste').classList.toggle('selected', state.fc.cual === 'este');
+  document.getElementById('pillFcOtro').classList.toggle('selected', state.fc.cual === 'otro');
+  document.getElementById('fcOtroWrap').style.display = (state.fc.dejado && (state.fc.cual === 'otro' || !hw)) ? 'block' : 'none';
+}
+function fcError(){
+  if (!fcVisible() || !state.fc.dejado) return '';
+  const hw = String(state.cita.hardware || '').trim();
+  if (hw && !state.fc.cual) return 'Indica si el cargador que has dejado es el del pedido o es otro';
+  if ((state.fc.cual === 'otro' || !hw) && String(state.fc.texto || '').trim().length < 3) return 'Escribe qué cargador has dejado instalado (marca y modelo)';
+  return '';
+}
+function fcDatos(datos){
+  datos.cargadorDejadoInstalado = !!state.fc.dejado;
+  if (!state.fc.dejado) return;
+  const hw = String(state.cita.hardware || '').trim();
+  datos.cargadorPrevisto = hw;
+  if (hw && state.fc.cual === 'este'){
+    const dp = cargadorDelPedido();
+    datos.cargadorPrevistoSku = dp ? String(dp.sku) : '';
+    if (dp){ datos.cargadorFuente = 'pedido'; datos.cargadorSku = String(dp.sku); datos.cargadorDueno = duenoPorDefecto(); datos.cargadorCatalogo = dp.nombre || ''; return; }
+    const t = hw.replace(/\s+/g, ' ').trim();
+    datos.cargadorFuente = 'otro'; datos.cargadorOtro = t; datos.cargadorNombre = t; datos.cargadorOtroEsPedido = true; return;
+  }
+  const t = String(state.fc.texto || '').replace(/\s+/g, ' ').trim();
+  datos.cargadorFuente = 'otro'; datos.cargadorOtro = t; datos.cargadorNombre = t;
+}
+// v1.20.0 (#99): la obra a medias no es visita fallida → botón ⏸️ del evento.
+const CAUSA_NT_RE = /no (nos |les |le )?(ha )?(dio|dado|da) tiempo|sin terminar|no termin|a medias|queda pendiente|falta de tiempo/;
 function pintarCausa(){
   const c = document.getElementById('causaFallida').value;
   document.getElementById('lblMotivoFallido').textContent = c === 'INVIABLE' ? 'Detalle (obligatorio: indica el motivo)' : 'Detalle (opcional)';
   const av = document.getElementById('causaAviso');
   av.textContent = CAUSAS_PROPIAS.indexOf(c) >= 0 ? 'Causa propia: esta visita no se factura.' : (state.causaPropuesta && !state.causaManual ? 'Propuesta por lo que has escrito. Cámbiala si no es correcta.' : '');
+  if (CAUSA_NT_RE.test(_normTxt(document.getElementById('motivoFallido').value).toLowerCase()))
+    av.textContent = (av.textContent ? av.textContent + ' ' : '') + '⏸️ Si la obra queda a medias no es una visita fallida: usa el botón «NO PUEDO FINALIZAR HOY LA INSTALACIÓN» del evento del calendario.';
+  pintarFc();   // v1.20.0 (#99)
 }
 function sugerirCausa(){
   if (state.causaManual) return;
@@ -4305,7 +4381,10 @@ function pintarCargador(){   // v1.19.0 (#97)
   // Visita anterior
   const vis = vaVisible(), v = state.carg.va || {}, vw = document.getElementById('cargVaWrap'), vl = document.getElementById('cargVaLinkWrap');
   if (vw) vw.style.display = vis ? 'block' : 'none';
-  if (vl) vl.style.display = (!vis && !state.carg.sin && !cargadorOculto()) ? 'block' : 'none';
+  if (vl) vl.style.display = (!vis && !state.carg.sin && !cargadorOculto() && !state.carg.vaAp && !state.carg.vaNo) ? 'block' : 'none';
+  { const ap = document.getElementById('cargVaApInfo'), a = state.carg.vaAp;   // v1.20.0 (#99): apuntada con el botón o la fallida
+    if (ap){ ap.style.display = (a && !state.carg.sin && !cargadorOculto()) ? 'block' : 'none';
+      if (a) ap.textContent = '🔌 El cargador lo dejó instalado ' + a.e + (a.f && /^\d{4}-\d{2}-\d{2}$/.test(a.f) ? ' el ' + a.f.slice(8, 10) + '/' + a.f.slice(5, 7) : '') + '.'; } }
   if (vis){
     const vp = state.carg.vaPre, inf = document.getElementById('cargVaInfo');
     const fmt = f => /^\d{4}-\d{2}-\d{2}$/.test(f || '') ? f.slice(8, 10) + '/' + f.slice(5, 7) : (f || '');
@@ -4770,7 +4849,9 @@ renderChecklist();
 initEsbrainUI();   // v1.0.0 ESBRAIN
 if (!state.esIntervencion){ state.prev = { items: [], alternativas: {}, pedido: {}, resp: {}, cuadro: null, cargando: true };
   const _pre = leerPre(), _preC = !!_pre && aplicarPreCargadores(_pre), _preM = !!_pre && aplicarPreMaterial(_pre);   // v1.12.0: enlace preparado
-  if (_pre && _pre.va && _pre.va.e){ state.carg.vaPre = { e: String(_pre.va.e), f: String(_pre.va.f || '') }; pintarCargador(); }   // v1.19.0 (#97): visita anterior
+  if (_pre && _pre.va && _pre.va.a && _pre.va.e){ state.carg.vaAp = { e: String(_pre.va.e), f: String(_pre.va.f || '') }; pintarCargador(); }   // v1.20.0 (#99): apuntada
+  else if (_pre && _pre.va && _pre.va.n){ state.carg.vaNo = true; pintarCargador(); }                                                  // v1.20.0 (#99): se apuntó que no se dejó
+  else if (_pre && _pre.va && _pre.va.e){ state.carg.vaPre = { e: String(_pre.va.e), f: String(_pre.va.f || '') }; pintarCargador(); }   // v1.19.0 (#97): visita anterior
   (async () => { if (state.equipoPendiente) await cargarEquipos(); if (!_preC) await cargarCargadores(); if (!_preM) await cargarPrevisto(); })(); }   // en serie: Apps Script atiende de una en una
 prepararControles();                              // v1.5.0: botones − / +
 pintarCitaCompacta();
