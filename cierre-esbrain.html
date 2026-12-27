@@ -1,5 +1,10 @@
 <!DOCTYPE html>
-<!-- BÚFALA — Wizard de cierre ESBRAIN · cierre-esbrain.html v1.20.0 (18/12/2026)
+<!-- BÚFALA — Wizard de cierre ESBRAIN · cierre-esbrain.html v1.21.0 (27/12/2026)
+     v1.21.0: UN SOLO CIERRE POR OBRA Y DÍA (César 27/12; E2634830, dos cierres a 2 min). La comprobación
+     «¿ya está cerrada?» se repite al cambiar de pantalla (como mucho cada 30 s, en segundo plano) y justo
+     antes de enviar (máx. 10 s, botón «Comprobando…»); el backend v3.20.209 ve también los cierres que
+     siguen en la cola. Con cierre, sale el aviso de siempre y no se envía; «Corregir» vuelve a la
+     pantalla 1 con todo lo rellenado. Se envía nuevaVisita si el técnico la eligió.
      v1.20.0: OBRA A MEDIAS Y CARGADOR DEJADO INSTALADO (#99, César 18/12). Sale de la lista la causa
      NO_TERMINADA: si el técnico escribe «no nos dio tiempo» o parecido, se le indica que use el botón
      «⏸️ NO PUEDO FINALIZAR HOY» del evento (no es una visita fallida). En la fallida con causa ajena,
@@ -22,12 +27,6 @@
      anterior (va), pregunta si el cargador ya estaba puesto: «No, lo he puesto yo», «Sí, lo dejó
      instalado…» (equipo y fecha: cargadorEquipoOrigen, cargadorFechaOrigen) o «No lo sé»
      (cargadorEquipoOrigen = NO_SABE); sin «va», enlace «El cargador ya estaba puesto».
-     v1.18.0: POLICHARGER, TAMBIÉN EL LARGO DEL CABLE (César 16/12, E2634695). Hasta ahora, en los
-     Policharger bastaba la marca para proponer un modelo como «el del pedido»: con un pedido
-     «… REARME M7» se propuso «POLICHARGER NW T2», sin largo, y el técnico lo confirmó. Ahora, si
-     el pedido dice los metros (M5, M7, M10…), solo se propone una ficha que diga los mismos
-     («7M», «M7»…); si ninguna los dice, no se propone ninguna y el técnico elige en la lista o
-     escribe el modelo. Misma regla en Código.gs (_cargRasgos_ / _cargDif_, v3.20.200).
      … versiones anteriores: HISTORIAL.md (repo privado panel-src). ⚠️ Aquí, máximo 5 entradas. -->
 <html lang="es">
 <head>
@@ -1512,6 +1511,7 @@ function showScreen(num){
 
   target.classList.add('active');
   state.currentScreen = num;
+  if (num !== 'done') { try { comprobarCierreEnCurso(); } catch (eEc) {} }   // v1.21.0
 
   if (typeof num === 'number' || num === 'solar'){                          // v1.5.0: pasos reales
     const vis = pasosVisibles(), k = vis.indexOf(num) + 1, n = vis.length;
@@ -2566,6 +2566,7 @@ function recolectarDatos(esFallida){
   datosPrevisto(datos);                                                   // v1.7.0 / v3.23.0
   datos.conforme = esFallida ? '' : calcConforme();                      // v1.10.0: material, cuadro y cargador predeterminados
   if (state.correccion){ datos.correccion = true; datos.correccionDe = state.correccion; }   // v1.11.0: sustituye al cierre anterior
+  if (state.nuevaVisita) datos.nuevaVisita = true;   // v1.21.0: el backend no la convierte en corrección
   const _dpn = dpnDetalle(); if (_dpn) datos.dpnDetalle = _dpn;
   datos.fijacionTipo = fijacionVisible() ? (state.fijacion || '') : '';   // v1.8.0
 
@@ -2744,6 +2745,7 @@ async function submitIntervencion(){
 
 async function submitClosure(esFallida){
   if (!esFallida && !linTuboPreguntar()) return;   // v1.16.0: tubo bajo con unipolares
+  if (!(await comprobarCierreAntesDeEnviar())) return;   // v1.21.0: un solo cierre por obra y día
   // Validar vídeos antes
   const errVideo = validarTamanoVideos();
   if (errVideo){
@@ -3535,6 +3537,55 @@ function nuevoCierre(){
 // ═══════════════════════════════════════════════════════════════
 // v1.0.0 ESBRAIN — ajustes de interfaz al arrancar
 // ═══════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════
+// v1.21.0 — UN SOLO CIERRE POR OBRA Y DÍA (spec-cierre-unico-dia v1.0, César 27/12/2026; E2634830).
+// La comprobación de «¿ya está cerrada?» se repite al cambiar de pantalla (como mucho cada 30 s, en segundo
+// plano) y justo antes de enviar (espera máx. 10 s). El backend (v3.20.209) también ve los cierres que siguen
+// en la cola. Si hay cierre, sale el aviso de siempre; «Corregir» vuelve a la pantalla 1 sin perder nada.
+// Si el técnico ya decidió (corregir, nueva visita) o es superusuario, no se vuelve a preguntar.
+// ═══════════════════════════════════════════════════════════════
+const EC_CADA_MS = 30000, EC_ESPERA_ENVIO_MS = 10000;
+let _ecUlt = 0, _ecRes = undefined;   // última consulta: hora y respuesta (null = sin cierre o sin red)
+function _ecDecidido(){ return !!(state.correccion || state.nuevaVisita || state.isSuper); }
+function _ecPreguntar(numInst, maxMs){
+  _ecUlt = Date.now();
+  const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  const t = (ctl && maxMs) ? setTimeout(() => ctl.abort(), maxMs) : null;
+  const p = fetch(WEB_APP_URL + '?action=existeCierre&numInst=' + encodeURIComponent(numInst), ctl ? { signal: ctl.signal } : {})
+    .then(r => r.json())
+    .then(d => { const v = (d && d.existe) ? d : null; _ecRes = v; return v; })
+    .catch(() => null)
+    .finally(() => { if (t) clearTimeout(t); });
+  // Tope propio: aunque el navegador no sepa cancelar la petición, a los maxMs se sigue (sin red = se envía).
+  return maxMs ? Promise.race([p, new Promise(res => setTimeout(() => res(null), maxMs + 200))]) : p;
+}
+// Al cambiar de pantalla: en segundo plano, nunca bloquea.
+function comprobarCierreEnCurso(){
+  const n = state.cita && state.cita.numInst;
+  if (!n || _ecDecidido() || state.enviando || enviandoCierre) return;
+  if (document.getElementById('avisoCierre') || Date.now() - _ecUlt < EC_CADA_MS) return;
+  _ecPreguntar(n).then(d => {
+    if (d && !_ecDecidido() && !state.enviando && !enviandoCierre && !document.getElementById('avisoCierre')) { state.cierrePrevio = d; mostrarAvisoCierre(n, d); }
+  });
+}
+// Antes de enviar: true = se puede enviar. Si hay cierre, enseña el aviso y no se envía.
+let _ecComprobando = false;
+async function comprobarCierreAntesDeEnviar(){
+  const n = state.cita && state.cita.numInst;
+  if (!n || _ecDecidido()) return true;
+  if (_ecComprobando) return false;
+  let d;
+  if (_ecRes !== undefined && Date.now() - _ecUlt < EC_CADA_MS) d = _ecRes;
+  else {
+    _ecComprobando = true;
+    const bt = document.getElementById('btnNext'), txt = bt ? bt.textContent : '';
+    if (bt) { bt.textContent = 'Comprobando…'; bt.disabled = true; }
+    try { d = await _ecPreguntar(n, EC_ESPERA_ENVIO_MS); }
+    finally { _ecComprobando = false; if (bt) { bt.textContent = txt; bt.disabled = false; } }
+  }
+  if (d && !_ecDecidido()) { state.cierrePrevio = d; mostrarAvisoCierre(n, d); return false; }
+  return true;
+}
 function comprobarCierreDuplicado(numInst){
   // v1.11.0 / v3.26.0 (César 29/10/2026): al abrir el enlace de una obra que YA
   // tiene cierre, pantalla de aviso con tres salidas: salir (ha sido un error),
@@ -3546,10 +3597,8 @@ function comprobarCierreDuplicado(numInst){
   // wizard para que no se toque nada. Máximo 30 s: sin respuesta, se quita (nunca bloquea).
   // v1.11.3 / v3.27.2 (César 16/11): sin pantalla de espera. La consulta va en segundo plano;
   // si responde que ya está cerrada, sale el aviso; si no responde, el técnico sigue sin más.
-  fetch(WEB_APP_URL + '?action=existeCierre&numInst=' + encodeURIComponent(numInst))
-    .then(r => r.json())
-    .then(d => { if (d && d.existe && !state.enviando) { state.cierrePrevio = d; mostrarAvisoCierre(numInst, d); } })
-    .catch(() => {});
+  _ecPreguntar(numInst)                                                     // v1.21.0: apunta hora y respuesta
+    .then(d => { if (d && !state.enviando) { state.cierrePrevio = d; mostrarAvisoCierre(numInst, d); } });
 }
 function mostrarAvisoCierre(numInst, d){
   const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -3596,6 +3645,7 @@ function mostrarAvisoCierre(numInst, d){
     b.style.cssText = 'position:sticky; top:0; z-index:50; background:#c9a46e; color:#2d2b29; font-weight:700; font-size:14px; padding:8px 14px; text-align:center';
     b.textContent = '✏️ Corrigiendo el cierre del ' + (d.fecha || '') + ': al enviar, sustituirá al anterior';
     document.body.insertBefore(b, document.body.firstChild);
+    if (state.currentScreen !== 1) showScreen(1);   // v1.21.0: a la pantalla 1; lo rellenado se conserva
   };
   document.getElementById('acSalir').onclick = () => {
     capa.innerHTML = '<div style="max-width:520px; margin:0 auto; padding:60px 24px; text-align:center">' +
